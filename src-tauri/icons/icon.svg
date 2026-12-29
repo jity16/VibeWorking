@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect x="24" y="24" width="464" height="464" rx="108" fill="#365f91"/><path d="m119 159 69 193 68-146 68 146 69-193" fill="none" stroke="#fff" stroke-width="33" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
+ <defs>
+  <path id="head" d="M72 222C62 161 57 77 85 65C108 55 171 99 199 126Q257 113 312 126C349 94 407 54 428 66C455 81 450 166 440 223C463 257 471 307 451 349C423 409 347 441 256 441C165 441 90 409 61 349C41 307 49 254 72 222Z"/>
+  <clipPath id="mask"><use href="#head"/></clipPath>
+ </defs>
+ <use href="#head" fill="#292623" stroke="white" stroke-width="40"/>
+ <use href="#head" fill="#fff9eb"/>
+ <g clip-path="url(#mask)">
+  <path fill="#f5a343" d="M12 15H230C236 132 210 201 150 221C100 238 77 216 30 253Z"/>
+  <path fill="#383431" d="M270 22H490V273C388 231 298 239 282 136Z"/>
+  <path fill="#ffd2bc" d="M101 184Q94 139 99 106Q126 118 157 148ZM410 184Q417 139 412 106Q385 118 354 148Z"/>
+ </g>
+ <use href="#head" fill="none" stroke="#282522" stroke-width="21" stroke-linejoin="round"/>
+ <g fill="#282522">
+  <ellipse cx="165" cy="270" rx="20" ry="25"/><ellipse cx="347" cy="270" rx="20" ry="25"/>
+  <path d="M238 294Q232 283 256 283T274 294L256 311Z"/>
+ </g>
+ <g fill="#ffb198"><ellipse cx="121" cy="312" rx="24" ry="13"/><ellipse cx="391" cy="312" rx="24" ry="13"/></g>
+ <path fill="none" stroke="#282522" stroke-width="14" stroke-linecap="round" d="M256 303C255 337 217 339 211 317M256 303C257 337 295 339 301 317M95 302L24 292M96 335L29 353M417 302L488 292M416 335L483 353"/>
+</svg>

@@ -5,6 +5,8 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub root_path: String,
+    #[serde(default)]
+    pub workspaces: Vec<String>,
     pub context: String,
     pub constraints: String,
     pub archived: bool,
@@ -135,6 +137,8 @@ pub struct ProxySettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BootstrapData {
+    pub followup: serde_json::Value,
+    pub notes: Vec<crate::links::SessionNote>,
     pub projects: Vec<Project>,
     pub tasks: Vec<Task>,
     pub sessions: Vec<AgentSession>,
@@ -154,6 +158,8 @@ pub struct UpdateProjectInput {
     pub id: String,
     pub name: String,
     pub root_path: String,
+    #[serde(default)]
+    pub workspaces: Vec<String>,
     pub context: String,
     pub constraints: String,
     pub archived: bool,
@@ -193,6 +199,9 @@ pub struct SaveProxySettingsInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartRunInput {
+    #[serde(default)]
+    pub manual_review: bool,
+    pub workspace: Option<String>,
     pub task_id: String,
     pub provider: String,
     pub auto_retry: bool,
@@ -207,4 +216,21 @@ pub struct EventEnvelope {
     pub control_mode: String,
     pub attention: String,
     pub message: Option<String>,
+}
+
+impl Project {
+    pub fn roots(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.root_path.as_str()).chain(self.workspaces.iter().map(String::as_str))
+    }
+
+    pub fn execution_root(&self, choice: Option<&str>) -> Result<String, String> {
+        let root = choice.unwrap_or(&self.root_path);
+        if !self.roots().any(|path| path == root) {
+            return Err("工作区不属于此项目，请重新选择".into());
+        }
+        if !std::path::Path::new(root).is_dir() {
+            return Err("工作区目录不存在，请检查项目设置".into());
+        }
+        Ok(root.to_owned())
+    }
 }

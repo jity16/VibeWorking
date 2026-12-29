@@ -31,7 +31,7 @@
     "targets": "app",
     "category": "public.app-category.developer-tools",
     "shortDescription": "Projects, tasks, prompts and coding-agent sessions",
-    "longDescription": "A local-first workspace for managing real Codex and Claude Code sessions.",
+    "longDescription": "A local-first workspace for managing local Codex, Gemini CLI and Claude Code sessions.",
     "macOS": { "minimumSystemVersion": "13.0" }
   }
 }

@@ -1,36 +1,91 @@
-# Vibe Working
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" alt="Vibe Working 三花猫" width="92">
+</p>
 
-Vibe Working is a local-first macOS desktop app for connecting projects, TODOs, prompts, and real Codex / Claude Code sessions. It keeps the task definition, immutable execution prompt, provider evidence, terminal binding, retry budget, and recap in one SQLite database.
+<h1 align="center">Vibe Working</h1>
 
-## Development
+<p align="center"><strong>把分散在终端里的 AI 对话，放回它们正在解决的任务下面。</strong></p>
 
-Prerequisites: macOS, Node 20+, Rust, Tauri 2 CLI, and optional `codex`, `claude`, and `tmux` installations.
+<p align="center">
+  <a href="README.en.md">English</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="docs/guide.md">使用指南</a> ·
+  <a href="CONTRIBUTING.md">参与开发</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/jity16/VibeWorking/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/jity16/VibeWorking/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-272727">
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-29755e"></a>
+</p>
+
+你在一个终端让 Codex 改交互，在另一个终端让 Claude Code 检查键盘导航，Gemini 又给了一份性能分析。第二天回来，你还记得哪几个窗口属于同一个任务吗？
+
+Vibe Working 是一款本地优先的 macOS 工作台。把会话关联到任务后，你可以在同一行下面看进度、读历史对话、回到终端。只想记一条待办时，写下标题按回车就够了。
+
+[![将 Gemini 会话关联到已有任务，展开三条会话并查看 Markdown 原文](docs/media/demo.gif)](https://github.com/jity16/VibeWorking/raw/main/docs/media/sessions.mp4)
+
+**操作演示**　[记待办与手动完成 · 23 秒 MP4](https://github.com/jity16/VibeWorking/raw/main/docs/media/tasks.mp4)　·　[整理多个会话 · 20 秒 MP4](https://github.com/jity16/VibeWorking/raw/main/docs/media/sessions.mp4)　·　[静态截图](docs/workspace.png)
+
+演示使用浏览器预览的示例数据，配有中英文字幕。桌面版首次启动时任务库为空。
+
+## 在工作台里能做什么
+
+| 场景 | 操作 |
+| --- | --- |
+| 有个想法，暂时不想做 | 按 ⌘N 输入标题，回车保存。⇧Enter 连续录入。需要时再点「交给 Agent」。 |
+| 一个项目分散在几个目录 | 绑定代码库、子目录或 Git worktree。每次执行可以单选工作目录。 |
+| 同一个任务开了几段对话 | 从在线会话或历史记录点「关联」，勾选一个或多个任务。展开任务直接读对话。 |
+| 离开电脑后回来 | 看「需要你处理」和「离开期间」，检查审批、失败、待验收事项及已保存的执行结果。 |
+| Agent 发现了后续工作 | 查看建议和来源，决定加入待办或忽略。加入待办不会自动执行。 |
+
+## 快速开始
+
+需要 Git、Node.js 和 pnpm。推荐 Node.js 24 与 pnpm 11.3.0。仓库已提交前后端依赖锁文件。
+
+### 先试浏览器预览
+
+无需 Rust、模型账号或 API Key。安装好 Node.js 后，如果还没有 pnpm，可以运行 `npm install -g pnpm@11.3.0`。
 
 ```sh
-pnpm install
-pnpm dev          # frontend only
-pnpm tauri dev    # desktop app
-pnpm test
-pnpm build
-pnpm tauri build   # produces src-tauri/target/release/bundle/macos/Vibe Working.app
-cargo test --manifest-path src-tauri/Cargo.toml
-cargo test --manifest-path src-tauri/Cargo.toml -- --ignored   # live codex app-server handshake
+git clone https://github.com/jity16/VibeWorking.git
+cd VibeWorking
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-The ignored test starts the installed `codex app-server` on a Unix socket and
-runs the real `initialize` / `thread/start` handshake. It stops before
-`turn/start`, so it never submits anything to a model.
+打开 [localhost:1420](http://localhost:1420)。可以修改示例、关联会话、阅读 Markdown。浏览器数据留在当前浏览器的 localStorage，和桌面版相互独立。
 
-A bundle launched from Finder inherits `PATH=/usr/bin:/bin:/usr/sbin:/sbin` — launchd reads no shell configuration — so the app recovers the login shell's `PATH` at startup before spawning anything. Without that, `codex`, `claude` and `tmux` are all unreachable in the packaged app while everything works under `cargo test` and `pnpm tauri dev`. `app_health` reports the resolved binary paths and the effective `PATH`.
+### 运行 macOS 桌面版
 
-The app stores data under `~/Library/Application Support/Vibe Working/`. API keys are stored in macOS Keychain; exports never include them. The first launch has no seeded or synthetic data.
+需要 macOS 13 或更新版本、Xcode Command Line Tools 和稳定版 Rust。沿用上面的项目目录，先结束正在运行的 `pnpm dev`，Tauri 会自行启动前端。
 
-## Scope and known limits
+```sh
+pnpm tauri dev
+```
 
-Codex uses the official app-server protocol when the installed CLI supports it. Claude Code uses a managed tmux session and hooks, and receives the task prompt as process argv. iTerm2 is not available on the development machine, so the first adapter targets Terminal.app/tmux and reports an unbound terminal rather than guessing.
+生成本机应用并打开：
 
-The Agents tab lists the Codex and Claude Code sessions running right now inside tmux, filed under the project whose root contains their working directory, or under 未分类; selecting a project scopes the view to it. A session that is closed stops appearing. Runs this app starts also create a tmux session, so they show up in the same list — there is no separate section for them. An agent running outside tmux is not visible, and binding a discovered pane to a Task is not implemented.
+```sh
+pnpm tauri build
+open "src-tauri/target/release/bundle/macos/Vibe Working.app"
+```
 
-Automatic continuation after a capacity failure is Codex-only: it is sent over the app-server RPC channel, where delivery is confirmed. There is deliberately no `tmux send-keys` path, because typing into a pane cannot be confirmed to have reached the agent. Live model calls, a real overload retry, and an approval round trip are still untested — they need network credentials.
+### 接入本机 Agent
 
-See [research notes](docs/research.md) and [architecture](docs/architecture.md) for source links, compatibility decisions, and untested provider conditions.
+只用待办功能可以跳过这一步。按需安装对应 CLI，先在终端完成登录，再到「设置 → 本地 Agent」检查路径。路径检测不会验证额度或登录状态。
+
+| 工具 | 本机依赖 | 执行方式 |
+| --- | --- | --- |
+| Codex | `codex`、`tmux` | 通过本地 Unix 套接字连接 app-server，可定位终端 |
+| Claude Code | `claude`、`tmux` | 交互式会话，通过 hooks 记录进度 |
+| Gemini CLI | `gemini` 及其运行环境 | 单次执行，从标准输入接收任务，读取 JSON 结果 |
+
+## 使用前须知
+
+- **数据与隐私**　应用数据保存在 `~/Library/Application Support/Vibe Working/`。桌面版会读取本机 tmux 窗格、进程信息和 Agent 会话文件。执行任务时，CLI 可能将内容发送给对应模型服务。可选的提示词优化会发送任务及项目上下文。
+- **完成判定**　可关闭自动勾选。启用时依据同批 Agent 的成功回报及核验说明，应用不会独立复跑测试。需要亲自验收的工作请保留人工检查。
+- **识别边界**　外部实时会话发现依赖 tmux。部分 Codex 会话通过工作目录和启动时间推断。桌面标签由用户填写，不会自动切换 macOS Spaces。
+- **分享前检查**　代理密钥保存在 macOS 钥匙串。导出仍可能包含任务、提示词、路径和输出，请勿直接上传备份或私人对话。
+
+[使用指南](docs/guide.md) · [架构与数据流](docs/architecture.md) · [备份与恢复](docs/session-recovery.md) · [反馈问题](https://github.com/jity16/VibeWorking/issues) · [MIT 许可证](LICENSE)

@@ -25,7 +25,9 @@ pub struct TmuxTarget {
 /// Every tmux invocation goes through here. Resolving once per call keeps the
 /// binary that gets checked and the binary that gets run the same thing.
 fn tmux_command() -> Result<Command, TerminalError> {
-    Ok(Command::new(crate::environment::resolve("tmux").ok_or(TerminalError::TmuxUnavailable)?))
+    Ok(Command::new(
+        crate::environment::resolve("tmux").ok_or(TerminalError::TmuxUnavailable)?,
+    ))
 }
 
 pub fn safe_session_name(session_id: &str) -> String {
@@ -34,10 +36,21 @@ pub fn safe_session_name(session_id: &str) -> String {
         .filter(|c| c.is_ascii_alphanumeric())
         .take(24)
         .collect::<String>();
-    format!("vw-{}", if compact.is_empty() { "session" } else { &compact })
+    format!(
+        "vw-{}",
+        if compact.is_empty() {
+            "session"
+        } else {
+            &compact
+        }
+    )
 }
 
-pub async fn tmux_create(session_id: &str, cwd: &str, argv: &[String]) -> Result<TmuxTarget, TerminalError> {
+pub async fn tmux_create(
+    session_id: &str,
+    cwd: &str,
+    argv: &[String],
+) -> Result<TmuxTarget, TerminalError> {
     tmux_create_with_env(session_id, cwd, argv, &[]).await
 }
 
@@ -68,18 +81,29 @@ pub async fn tmux_create_with_env(
         ));
     }
     if let Ok(mut command) = tmux_command() {
-        let _ = command.args(["set-option", "-t", &name, "set-titles", "on"]).output().await;
+        let _ = command
+            .args(["set-option", "-t", &name, "set-titles", "on"])
+            .output()
+            .await;
     }
     let title = format!("Vibe Working: {name}");
     if let Ok(mut command) = tmux_command() {
-        let _ = command.args(["set-option", "-t", &name, "set-titles-string", &title]).output().await;
+        let _ = command
+            .args(["set-option", "-t", &name, "set-titles-string", &title])
+            .output()
+            .await;
     }
     let pane = format!("{name}:0.0");
-    Ok(TmuxTarget { session: name, pane })
+    Ok(TmuxTarget {
+        session: name,
+        pane,
+    })
 }
 
 pub async fn tmux_exists(target: &TmuxTarget) -> bool {
-    let Ok(mut command) = tmux_command() else { return false };
+    let Ok(mut command) = tmux_command() else {
+        return false;
+    };
     command
         .args(["has-session", "-t", &target.session])
         .output()
@@ -117,14 +141,42 @@ pub async fn verify_binding(binding: &TerminalBinding) -> Result<bool, TerminalE
     Ok(binding.command_fingerprint.as_deref() == Some(identity.as_str()))
 }
 
-pub async fn terminal_identity(target: &TmuxTarget) -> Result<(i64,String), TerminalError> {
-    let output = tmux_command()?.args(["display-message","-p","-t",&target.pane,"#{pane_pid}|#{session_id}|#{pane_id}|#{pane_start_command}|#{pane_dead}"]).output().await.map_err(|error| TerminalError::Command(error.to_string()))?;
+pub async fn terminal_identity(target: &TmuxTarget) -> Result<(i64, String), TerminalError> {
+    let output = tmux_command()?
+        .args([
+            "display-message",
+            "-p",
+            "-t",
+            &target.pane,
+            "#{pane_pid}|#{session_id}|#{pane_id}|#{pane_start_command}|#{pane_dead}",
+        ])
+        .output()
+        .await
+        .map_err(|error| TerminalError::Command(error.to_string()))?;
     let identity = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if !output.status.success() || identity.ends_with("|1") { return Err(TerminalError::Unverified); }
-    let pid = identity.split('|').next().and_then(|value| value.parse::<i64>().ok()).ok_or(TerminalError::Unverified)?;
-    let started = Command::new("/bin/ps").args(["-p",&pid.to_string(),"-o","lstart="]).output().await.map_err(|error| TerminalError::Command(error.to_string()))?;
-    if !started.status.success() { return Err(TerminalError::Unverified); }
-    Ok((pid,fingerprint(&format!("{identity}|{}",String::from_utf8_lossy(&started.stdout).trim()))))
+    if !output.status.success() || identity.ends_with("|1") {
+        return Err(TerminalError::Unverified);
+    }
+    let pid = identity
+        .split('|')
+        .next()
+        .and_then(|value| value.parse::<i64>().ok())
+        .ok_or(TerminalError::Unverified)?;
+    let started = Command::new("/bin/ps")
+        .args(["-p", &pid.to_string(), "-o", "lstart="])
+        .output()
+        .await
+        .map_err(|error| TerminalError::Command(error.to_string()))?;
+    if !started.status.success() {
+        return Err(TerminalError::Unverified);
+    }
+    Ok((
+        pid,
+        fingerprint(&format!(
+            "{identity}|{}",
+            String::from_utf8_lossy(&started.stdout).trim()
+        )),
+    ))
 }
 
 pub fn fingerprint(command: &str) -> String {
@@ -143,7 +195,10 @@ pub async fn focus_pane(session: &str, pane: &str) -> Result<(), TerminalError> 
     if !pane.starts_with('%') || !pane[1..].chars().all(|c| c.is_ascii_digit()) {
         return Err(TerminalError::Command("invalid tmux pane id".into()));
     }
-    let target = TmuxTarget { session: session.to_string(), pane: pane.to_string() };
+    let target = TmuxTarget {
+        session: session.to_string(),
+        pane: pane.to_string(),
+    };
     if !tmux_exists(&target).await {
         return Err(TerminalError::Unverified);
     }

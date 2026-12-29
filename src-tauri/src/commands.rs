@@ -67,8 +67,12 @@ pub fn list_tasks(
 pub fn create_task(
     state: State<'_, crate::AppState>,
     input: CreateTaskInput,
+    source: Option<crate::links::SessionNote>,
 ) -> Result<Task, String> {
-    state.db.create_task(input).map_err(|e| e.to_string())
+    state
+        .db
+        .create_linked_task(input, source)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -153,9 +157,7 @@ pub fn save_proxy_settings(
 }
 
 #[tauri::command]
-pub async fn test_proxy_connection(
-    state: State<'_, crate::AppState>,
-) -> Result<String, String> {
+pub async fn test_proxy_connection(state: State<'_, crate::AppState>) -> Result<String, String> {
     proxy::test_connection(&state.db).await
 }
 
@@ -221,8 +223,15 @@ pub fn restore_data(state: State<'_, crate::AppState>, content: String) -> Resul
 }
 
 #[tauri::command]
-pub fn task_detail(state: State<'_, crate::AppState>, task_id: Option<String>, session_id: Option<String>) -> Result<Value, String> {
-    state.db.detail(task_id.as_deref(), session_id.as_deref()).map_err(|e| e.to_string())
+pub fn task_detail(
+    state: State<'_, crate::AppState>,
+    task_id: Option<String>,
+    session_id: Option<String>,
+) -> Result<Value, String> {
+    state
+        .db
+        .detail(task_id.as_deref(), session_id.as_deref())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -233,13 +242,151 @@ pub fn app_health() -> Result<Value, String> {
 #[tauri::command]
 pub async fn live_sessions(
     state: State<'_, crate::AppState>,
+    registered_only: Option<bool>,
+    project_id: Option<String>,
 ) -> Result<crate::discovery::LiveReport, String> {
-    crate::discovery::live_sessions(&state.db).await
+    crate::discovery::scan(
+        &state.db,
+        registered_only.unwrap_or(false),
+        project_id.as_deref(),
+    )
+    .await
 }
 
 /// Brings the terminal showing a live pane to the front. The pane is identified
 /// by tmux, so this is the one action we can offer without owning the session.
 #[tauri::command]
 pub async fn focus_tmux_session(session: String, pane: String) -> Result<(), String> {
-    crate::terminal::focus_pane(&session, &pane).await.map_err(|error| error.to_string())
+    crate::terminal::focus_pane(&session, &pane)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn local_agents() -> Value {
+    use crate::environment::resolve;
+    serde_json::json!({
+        "codex": resolve("codex"),
+        "claude": resolve("claude"),
+        "gemini": resolve("gemini"),
+        "tmux": resolve("tmux"),
+        "gemini_app": std::path::Path::new("/Applications/Gemini.app").is_dir()
+    })
+}
+
+#[tauri::command]
+pub async fn open_gemini_app() -> Result<(), String> {
+    let status = tokio::process::Command::new("/usr/bin/open")
+        .arg("/Applications/Gemini.app")
+        .status()
+        .await
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("无法打开 Gemini 桌面版".into())
+    }
+}
+
+#[tauri::command]
+pub async fn project_history(
+    state: State<'_, crate::AppState>,
+    project_id: Option<String>,
+) -> Result<crate::history::History, String> {
+    let mut projects = state.db.list_projects(false).map_err(|e| e.to_string())?;
+    projects.retain(|p| project_id.as_ref().is_none_or(|id| id == &p.id));
+    let home = dirs::home_dir().ok_or("无法定位用户目录")?;
+    tauri::async_runtime::spawn_blocking(move || crate::history::read(&home, &projects))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn conversation(
+    state: State<'_, crate::AppState>,
+    project_id: String,
+    provider: String,
+    id: String,
+    offset: u64,
+) -> Result<crate::history::Page, String> {
+    let project = state
+        .db
+        .get_project(&project_id)
+        .map_err(|e| e.to_string())?;
+    let home = dirs::home_dir().ok_or("无法定位用户目录")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::history::conversation(&home, project, &provider, &id, offset)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn pane_output(
+    state: State<'_, crate::AppState>,
+    pane: String,
+    pid: i64,
+    project_id: Option<String>,
+) -> Result<String, String> {
+    let report = crate::discovery::scan(&state.db, false, project_id.as_deref()).await?;
+    if !report
+        .sessions
+        .iter()
+        .any(|s| s.pane == pane && s.pid == pid && s.project_id == project_id)
+    {
+        return Err("终端会话已关闭或工作区已改变，请刷新".into());
+    }
+    Ok(crate::discovery::read_pane(pane).await)
+}
+
+#[tauri::command]
+pub fn organize_session(
+    state: State<'_, crate::AppState>,
+    input: crate::links::SessionNote,
+) -> Result<(), String> {
+    state.db.organize(input).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn away_outcomes(
+    state: State<'_, crate::AppState>,
+    since: i64,
+    until: i64,
+) -> Result<Vec<Value>, String> {
+    state.db.outcomes(since, until).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn decide_proposal(
+    state: State<'_, crate::AppState>,
+    id: String,
+    accept: bool,
+) -> Result<Option<String>, String> {
+    state.db.decide(&id, accept).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn acknowledge_completion(state: State<'_, crate::AppState>, id: String) -> Result<(), String> {
+    state
+        .db
+        .with_conn(|db| {
+            db.execute("UPDATE run_reports SET seen=1 WHERE run_id=?1", [id])?;
+            Ok(())
+        })
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn file_session(
+    state: State<'_, crate::AppState>,
+    project_id: String,
+    provider: String,
+    session_ref: String,
+    topic: String,
+) -> Result<(), String> {
+    if topic.trim().is_empty() || topic.chars().count() > 40 {
+        return Err("主题长度无效".into());
+    }
+    state.db.with_conn(|db|{
+        db.execute("INSERT INTO session_topics(project_id,provider,session_ref,topic) VALUES(?1,?2,?3,?4) ON CONFLICT(project_id,provider,session_ref) DO UPDATE SET topic=excluded.topic,candidate_task=NULL",rusqlite::params![project_id,provider,session_ref,topic.trim()])?;
+        Ok(())
+    }).map_err(|e|e.to_string())
 }

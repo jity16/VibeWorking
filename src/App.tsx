@@ -1,133 +1,605 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Copy, MoreHorizontal, Play, Plus, RefreshCw, Search, Settings, Terminal, X } from 'lucide-react'
-import { agentEvents, command } from './lib/bridge'
-import { executionLabel, statusLabel } from './lib/labels'
-import type { Bootstrap, LiveReport, LiveSession, Project, ProxySettings, Task } from './types/domain'
+import { Followups } from './components/Followup'
+import { Away } from './components/Away'
+import { organize, type Entry } from './lib/organize'
+import { SessionContext, NeedsAttention, LinkedSessions } from './components/SessionTree'
+import { Organizer } from './components/Organize'
+import type { SessionNote } from './types/domain'
+import icon from '../src-tauri/icons/128x128.png'
+import { useRecords, Records, type Conversation } from './components/Records'
+import { useEffect, useRef, useState } from 'react'
+import {
+  CalendarDays,
+  Table2,
+  CircleDashed,
+  FileText,
+  ArrowDownUp,
+  Type,
+  House,
+  Settings,
+  Search,
+  Folder,
+  Check,
+  Plus,
+  PanelLeft,
+  HardDrive,
+  Layers,
+  LayoutGrid,
+  List,
+  FolderPlus,
+  X,
+  RefreshCw,
+} from 'lucide-react'
+import { agentEvents, command, preview } from './lib/bridge'
+import { taskStatus, statusLabel } from './lib/labels'
+import type { Bootstrap, Project } from './types/domain'
+import { Focus } from './components/Focus'
+import { CreateProject, NewTask, ProjectContext } from './components/Create'
+import { AgentView } from './components/Agents'
+import { SettingsView } from './components/Settings'
+import { Inspector } from './components/Inspector'
 
-type View = 'tasks'|'agents'|'settings'
-const emptyBootstrap:Bootstrap = {projects:[],tasks:[],sessions:[],settings:{base_url:'',protocol:'responses',model:'',timeout_seconds:90,api_key_ref:null,has_api_key:false}}
-
-function App() {
-  const [data,setData] = useState(emptyBootstrap); const [view,setView] = useState<View>('tasks'); const [projectId,setProjectId] = useState('all'); const [selectedTask,setSelectedTask] = useState<string|null>(null); const [error,setError] = useState(''); const [query,setQuery] = useState('')
-  const refresh = () => command<Bootstrap>('bootstrap').then(next => {setData(next); setError('')}).catch(e => setError(String(e)))
-  useEffect(() => { refresh(); let stop:undefined|(()=>void); agentEvents(() => { refresh() }).then(unlisten => {stop=unlisten}).catch(() => {}); return () => stop?.() }, [])
-  const visibleTasks = useMemo(() => data.tasks.filter(task => (projectId==='all'||task.project_id===projectId) && (!query||`${task.title} ${task.original_request}`.toLowerCase().includes(query.toLowerCase()))),[data.tasks,projectId,query])
-  const activeTask = data.tasks.find(task => task.id===selectedTask) ?? visibleTasks[0] ?? null
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <div className="brand"><span className="brand-mark">V</span><span>Vibe Working</span></div>
-      <div className="side-section-title"><span>项目</span><CreateProject onCreated={project => {setProjectId(project.id);refresh()}}/></div>
-      <nav className="project-list">
-        <button className={`project-row ${projectId==='all'?'selected':''}`} onClick={()=>setProjectId('all')}><span className="project-dot all-dot"/>全部项目<span className="count">{data.tasks.length}</span></button>
-        {data.projects.map(project => <button key={project.id} className={`project-row ${projectId===project.id?'selected':''}`} onClick={()=>setProjectId(project.id)}><span className="project-dot"/>{project.name}<span className="count">{data.tasks.filter(t=>t.project_id===project.id).length}</span></button>)}
-      </nav>
-      <div className="sidebar-bottom"><button className={view==='settings'?'nav-button active':'nav-button'} onClick={()=>setView('settings')}><Settings size={16}/>设置</button><div className="storage-note"><span className="live-dot"/>本地数据库</div></div>
-    </aside>
-    <main className="main-area">
-      <header className="topbar"><div className="view-tabs"><button className={view==='tasks'?'tab active':'tab'} onClick={()=>setView('tasks')}>TODO</button><button className={view==='agents'?'tab active':'tab'} onClick={()=>setView('agents')}>Agents</button></div><div className="top-actions"><label className="search"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索任务"/></label><button className="icon-button" title="刷新" onClick={refresh}><RefreshCw size={16}/></button></div></header>
-      {error&&<div className="error-bar"><CircleAlert size={16}/><span>{error}</span><button onClick={()=>setError('')}><X size={15}/></button></div>}
-      {view==='tasks'&&<TaskView projects={data.projects} tasks={visibleTasks} activeTask={activeTask} selectedProject={projectId} query={query} onSelect={setSelectedTask} onSelectProject={setProjectId} onCreated={task=>{setSelectedTask(task.id);refresh()}} onChanged={refresh}/>}
-      {view==='agents'&&<AgentView projects={data.projects} selectedProject={projectId}/>}
-      {view==='settings'&&<SettingsView settings={data.settings} onSaved={settings=>setData(old=>({...old,settings}))} onRestored={refresh}/>}
-    </main>
-  </div>
-}
-
-function TaskView({projects,tasks,activeTask,selectedProject,query,onSelect,onSelectProject,onCreated,onChanged}:{projects:Project[];tasks:Task[];activeTask:Task|null;selectedProject:string;query:string;onSelect:(id:string)=>void;onSelectProject:(id:string)=>void;onCreated:(task:Task)=>void;onChanged:()=>void}) {
-  const [creating,setCreating] = useState(false)
-  const grouped = selectedProject==='all'; const groups = grouped ? projects.map(project=>({project,tasks:tasks.filter(task=>task.project_id===project.id)})).filter(group=>group.tasks.length) : [{project:projects.find(p=>p.id===selectedProject),tasks}]
-  const targetProject = selectedProject==='all'?(projects[0]?.id??''):selectedProject
-  // The form opens where the new row will land, not up in the heading beside
-  // the button that opened it.
-  const body = creating
-    ? <NewTaskForm projects={projects} projectId={targetProject} onCreated={task=>{setCreating(false);onCreated(task)}} onCancel={()=>setCreating(false)}/>
-    : !projects.length ? <EmptyState text="先创建一个项目" action={<CreateProject onCreated={project=>{onSelectProject(project.id);onChanged()}}/>}/>
-    : !tasks.length ? <EmptyState text={query?`没有匹配「${query}」的任务`:'还没有任务，用右上角的「新建任务」开始'}/>
-    : null
-  return <div className="content-grid"><section className="list-pane"><div className="pane-heading"><div><p className="eyebrow">{selectedProject==='all'?'工作区':'项目'}</p><h1>{selectedProject==='all'?'全部任务':projects.find(p=>p.id===selectedProject)?.name??'任务'}</h1></div>{!!projects.length&&!creating&&<button className="button primary" onClick={()=>setCreating(true)}><Plus size={15}/>新建任务</button>}</div>{body}{!!tasks.length&&<div className="task-groups">{groups.map(group=>group.project&&<TaskGroup key={group.project.id} project={group.project} tasks={group.tasks} grouped={grouped} activeId={activeTask?.id} onSelect={onSelect} onChanged={onChanged}/>)}</div>}</section><TaskInspector task={activeTask} projects={projects} onChanged={onChanged}/></div>
-}
-
-function TaskGroup({project,tasks,grouped,activeId,onSelect,onChanged}:{project:Project;tasks:Task[];grouped:boolean;activeId?:string;onSelect:(id:string)=>void;onChanged:()=>void}) { const [open,setOpen]=useState(true); return <div className="task-group">{grouped&&<button className="group-heading" onClick={()=>setOpen(!open)}>{open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}<span>{project.name}</span><span className="group-count">{tasks.length}</span></button>}{open&&tasks.map(task=><TaskRow key={task.id} task={task} active={task.id===activeId} onClick={()=>onSelect(task.id)} onChanged={onChanged}/>)}</div> }
-function TaskRow({task,active,onClick,onChanged}:{task:Task;active:boolean;onClick:()=>void;onChanged:()=>void}) { return <div className={`task-row ${active?'active':''}`} onClick={onClick}><span className={`status-mark ${task.status}`}/><div className="task-copy"><strong>{task.title}</strong><span>{task.original_request}</span></div><span className={`task-state ${task.status}`}>{statusLabel(task.status)}</span><button className="row-menu" title="删除任务" onClick={event=>{event.stopPropagation();if(confirm('删除这个任务及其执行历史？'))command('delete_task',{id:task.id}).then(onChanged)}}><MoreHorizontal size={16}/></button></div> }
-
-function TaskInspector({task,projects,onChanged}:{task:Task|null;projects:Project[];onChanged:()=>void}) {
-  const [prompt,setPrompt]=useState(''); const [optimizing,setOptimizing]=useState(false); const [message,setMessage]=useState(''); const [provider,setProvider]=useState('codex')
-  useEffect(()=>setPrompt(task?.current_prompt??task?.original_request??''),[task?.id,task?.current_prompt,task?.original_request])
-  if(!task)return <aside className="inspector empty-inspector"><div className="empty-icon">○</div><p>选择一个任务查看详情</p></aside>
-  const project=projects.find(item=>item.id===task.project_id)
-  const update=(input:Record<string,unknown>)=>command<Task>('update_task',{input:{id:task.id,project_id:task.project_id,title:task.title,original_request:task.original_request,current_prompt:task.current_prompt,status:task.status,...input}}).then(onChanged).catch(e=>setMessage(String(e)))
-  const optimize=()=>{setOptimizing(true);setMessage('');command<string>('optimize_prompt',{input:{task_id:task.id,include_context:true}}).then(result=>{setPrompt(result);return command('save_prompt_draft',{taskId:task.id,content:result})}).catch(e=>setMessage(String(e))).finally(()=>setOptimizing(false))}
-  return <aside className="inspector"><div className="inspector-header"><div><p className="eyebrow">任务详情</p><h2>{task.title}</h2></div><span className={`pill ${task.status}`}>{statusLabel(task.status)}</span></div><div className="trail"><span className="trail-node done"><Check size={12}/></span><span className="trail-line"/><span className="trail-node current"><Bot size={13}/></span><div><strong>{task.latest_run_status?executionLabel(task.latest_run_status):'尚未执行'}</strong><small>{project?.name??'未知项目'}</small></div></div><label className="field-label">原始需求</label><textarea className="request-box" value={task.original_request} onChange={e=>update({original_request:e.target.value})}/><div className="prompt-heading"><label className="field-label">采用的 Prompt</label><button className="text-button" onClick={()=>navigator.clipboard?.writeText(prompt)}><Copy size={13}/>复制</button></div><textarea className="prompt-box" value={prompt} onChange={e=>{setPrompt(e.target.value);command('save_prompt_draft',{taskId:task.id,content:e.target.value}).then(()=>setMessage('')).catch(e=>setMessage(`草稿未保存：${e}`))}} placeholder="保存任务的执行 Prompt…"/><div className="inspector-actions"><button className="button secondary" disabled={optimizing} onClick={optimize}>{optimizing?'生成中…':'优化 Prompt'}</button><button className="button primary" onClick={()=>command('adopt_prompt',{taskId:task.id,content:prompt}).then(()=>{setMessage('Prompt 已采用');onChanged()}).catch(e=>setMessage(String(e)))}>采用</button></div><div className="run-controls"><select value={provider} onChange={e=>setProvider(e.target.value)}><option value="codex">Codex</option><option value="claude">Claude Code</option></select><button className="button run" onClick={()=>command('start_run',{input:{task_id:task.id,provider,auto_retry:false}}).then(onChanged).catch(e=>setMessage(String(e)))}><Play size={14}/>交给 {provider==='codex'?'Codex':'Claude Code'}</button></div><div className="status-message" aria-live="polite">{message}</div></aside>
-}
-
-
-function AgentView({projects,selectedProject}:{projects:Project[];selectedProject:string}) {
-  const [report,setReport] = useState<LiveReport|null>(null); const [loading,setLoading] = useState(true); const [error,setError] = useState('')
-  const scan = () => {setLoading(true);setError('');command<LiveReport>('live_sessions').then(setReport).catch(e=>setError(String(e))).finally(()=>setLoading(false))}
-  useEffect(scan,[])
-  const project = projects.find(item=>item.id===selectedProject)
-  const all = report?.sessions ?? []
-  // A project scopes the view to the sessions running inside its folder.
-  const visible = selectedProject==='all' ? all : all.filter(session=>session.project_id===selectedProject)
-  const groups = useMemo(() => {
-    if(selectedProject!=='all') return []
-    const byProject = new Map<string,{name:string;sessions:LiveSession[]}>()
-    for(const session of visible) {
-      const key = session.project_id ?? ''
-      if(!byProject.has(key)) byProject.set(key,{name:session.project_name??'未分类',sessions:[]})
-      byProject.get(key)!.sessions.push(session)
+type View = 'tasks' | 'settings'
+const colors = ['#d4e7f5', '#e8def6', '#fae3cf', '#dbeddf', '#f5d9e4']
+export default function App() {
+  const [data, setData] = useState<Bootstrap>(),
+    [error, setError] = useState('')
+  const [view, setView] = useState<View>('tasks'),
+    [scope, setScope] = useState('all')
+  const [query, setQuery] = useState(''),
+    [filter, setFilter] = useState('all'),
+    [grid, setGrid] = useState(false)
+  const [draft, setDraft] = useState<Conversation>()
+  const [editing, setEditing] = useState<Entry>()
+  const [source, setSource] = useState<SessionNote>()
+  const [desktop, setDesktop] = useState('')
+  const [saved, setSaved] = useState<{ id: string; title: string }>()
+  useEffect(() => {
+    if (!saved) return
+    const timer = window.setTimeout(() => setSaved(undefined), 4500)
+    return () => window.clearTimeout(timer)
+  }, [saved])
+  const [newest, setNewest] = useState(false)
+  const [selected, setSelected] = useState(''),
+    [creating, setCreating] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 760)
+  const search = useRef<HTMLInputElement>(null),
+    seq = useRef(0)
+  async function refresh() {
+    const n = ++seq.current
+    try {
+      const result = await command<Bootstrap>('bootstrap')
+      if (n === seq.current) {
+        setData(result)
+        setError('')
+      }
+    } catch (e) {
+      if (n === seq.current) setError(String(e))
     }
-    return [...byProject.entries()].sort((left,right)=>(left[0]?0:1)-(right[0]?0:1))
-  },[visible,selectedProject])
-  return <section className="agents-page">
-    <div className="pane-heading">
-      <div><p className="eyebrow">{selectedProject==='all'?'所有项目':'项目'}</p><h1>{project?.name??'运行中的 Agent'}</h1></div>
-      <button className="button secondary" onClick={scan} disabled={loading}><RefreshCw size={14}/>{loading?'扫描中…':'重新扫描'}</button>
-    </div>
-    <p className="muted">tmux 里正在运行的 Codex / Claude Code，按工作目录归到项目下。会话关掉后就不再出现。</p>
-    {error&&<p className="form-error">{error}</p>}
-    {report?.warnings.map(warning=><p key={warning} className="form-error">{warning}</p>)}
-    {loading&&!report&&<p className="muted">正在扫描…</p>}
-    {report&&!visible.length&&!loading&&<EmptyState text={selectedProject==='all'?'tmux 里没有正在运行的 Agent。':`「${project?.name??'这个项目'}」的目录下没有正在运行的 Agent。`}/>}
-    {selectedProject==='all'
-      ? groups.map(([id,group])=><LiveGroup key={id||'unassigned'} name={group.name} sessions={group.sessions}/>)
-      : <div className="agent-list">{visible.map(session=><LiveRow key={session.pane} session={session}/>)}</div>}
-  </section>
+  }
+  useEffect(() => {
+    refresh()
+    let stopped = false,
+      off: (() => void) | undefined,
+      timer: number
+    agentEvents(() => {
+      if (!timer)
+        timer = window.setTimeout(() => {
+          timer = 0
+          refresh()
+        }, 250)
+    })
+      .then((fn) => {
+        if (stopped) fn()
+        else off = fn
+      })
+      .catch((e) => setError(String(e)))
+    return () => {
+      stopped = true
+      off?.()
+      clearTimeout(timer)
+    }
+  }, [])
+  const projects = data?.projects ?? [],
+    tasks = data?.tasks ?? []
+  const records = useRecords(view === 'tasks', projects, scope, query)
+  const index = organize(data, records.sessions, records.allRecords, scope)
+  const desktops = [...new Set(index.all.map((e) => e.note.desktop).filter(Boolean))].sort()
+  const chosenDesktop = desktops.includes(desktop) ? desktop : ''
+  async function saveNote(input: SessionNote) {
+    await command('organize_session', { input })
+    await refresh()
+  }
+  const showRecords =
+    filter === 'history' ||
+    ((filter === 'all' || filter === 'in_progress') && records.sessions.length > 0) ||
+    (filter === 'all' && records.rows.length > 0)
+  const project = projects.find((p) => p.id === scope)
+  const scoped = tasks.filter((t) => !project || t.project_id === scope)
+  const visible = scoped.filter(
+    (t) =>
+      (!chosenDesktop || index.byTask.get(t.id)?.some((e) => e.note.desktop === chosenDesktop)) &&
+      (filter === 'all' || filter === t.status) &&
+      [
+        t.title,
+        t.original_request,
+        t.current_prompt,
+        ...(index.byTask.get(t.id) ?? []).map((e) => e.note.label),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  )
+  if (newest) visible.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+  const current = scoped.find((t) => t.id === selected)
+  function navigate(next: View, id = scope) {
+    setCreating(false)
+    setDraft(undefined)
+    setSource(undefined)
+    setDesktop('')
+    setScope(id)
+    setView(next)
+    setQuery('')
+    setFilter('all')
+    setSelected('')
+    if (window.innerWidth < 760) setCollapsed(true)
+  }
+  function created(p: Project) {
+    navigate('tasks', p.id)
+    setCreating(false)
+  }
+  function newTask(item?: Conversation, from?: SessionNote) {
+    if (creating && !item && !from) {
+      document.querySelector<HTMLInputElement>('.new-task-form input')?.focus()
+      return
+    }
+    setSource(from ?? (item ? index.byRecord.get(item)?.note : undefined))
+    setDraft(item)
+    setCreating(true)
+    window.requestAnimationFrame?.(() => {
+      const input = document.querySelector<HTMLInputElement>('.new-task-form input')
+      input?.focus()
+      input?.scrollIntoView?.({ block: 'nearest' })
+    })
+  }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        (!e.metaKey && !e.ctrlKey) ||
+        view !== 'tasks' ||
+        document.querySelector('dialog[open],[role=dialog]')
+      )
+        return
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        search.current?.focus()
+      }
+      if (e.key.toLowerCase() === 'n' && projects.length) {
+        e.preventDefault()
+        newTask()
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [view, projects.length])
+  function folder(p: Project) {
+    return (
+      <span className="folder-icon" style={{ background: colors[projects.indexOf(p) % colors.length] }}>
+        <Folder size={14} />
+      </span>
+    )
+  }
+  return (
+    <SessionContext.Provider
+      value={{ index, edit: setEditing, openTask: setSelected, desktop: chosenDesktop, setDesktop, desktops }}
+    >
+      <div className={'app-shell ' + (collapsed ? 'collapsed' : '')}>
+        {!collapsed && (
+          <>
+            <button className="scrim" aria-label="关闭侧栏" onClick={() => setCollapsed(true)} />
+            <aside className="sidebar">
+              <div className="brand">
+                <img src={icon} alt="" width={32} height={32} />
+                Vibe Working
+              </div>
+              <button
+                className={'tab ' + (view === 'tasks' && !project ? 'active' : '')}
+                onClick={() => navigate('tasks', 'all')}
+              >
+                <House />
+                工作台
+              </button>
+              <div className="side-title">
+                项目
+                <CreateProject
+                  onCreated={async (p) => {
+                    created(p)
+                    await refresh()
+                  }}
+                />
+              </div>
+              <nav className="project-list">
+                <button
+                  className={'project-row ' + (!project && view === 'tasks' ? 'selected' : '')}
+                  onClick={() => navigate('tasks', 'all')}
+                >
+                  <Layers />
+                  全部项目<small>{tasks.length}</small>
+                </button>
+                {projects.map((p) => (
+                  <button
+                    key={p.id}
+                    className={'project-row ' + (p === project ? 'selected' : '')}
+                    title={p.root_path}
+                    onClick={() => navigate('tasks', p.id)}
+                  >
+                    {folder(p)}
+                    <span>{p.name}</span>
+                    <small>{tasks.filter((t) => t.project_id === p.id).length}</small>
+                  </button>
+                ))}
+              </nav>
+              <button
+                className={'tab ' + (view === 'settings' ? 'active' : '')}
+                onClick={() => navigate('settings')}
+              >
+                <Settings />
+                设置
+              </button>
+              <div className="storage">
+                <HardDrive size={15} />
+                {preview ? '浏览器预览 · 示例数据' : data ? '本地数据库' : '正在连接'}
+              </div>
+            </aside>
+          </>
+        )}
+        <main className="main-area">
+          <div className="topline">
+            <button className="icon" title="切换侧栏" onClick={() => setCollapsed(!collapsed)}>
+              <PanelLeft size={19} />
+            </button>
+            <button className="crumb" onClick={() => navigate('tasks', 'all')}>
+              Vibe Working
+            </button>
+            <span className="slash">/</span>
+            <strong>{view === 'settings' ? '设置' : (project?.name ?? '工作台')}</strong>
+            {project && <ProjectContext project={project} refresh={refresh} />}
+            {view === 'tasks' && (
+              <label className="search">
+                <Search size={16} />
+                <input
+                  ref={search}
+                  value={query}
+                  placeholder={filter === 'history' ? '搜索会话' : '搜索任务'}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {query ? (
+                  <button title="清空搜索" onClick={() => setQuery('')}>
+                    <X size={15} />
+                  </button>
+                ) : (
+                  <kbd>⌘ F</kbd>
+                )}
+              </label>
+            )}
+          </div>
+          {saved && view === 'tasks' && scoped.some((t) => t.id === saved.id) && (
+            <div className="saved-toast" role="status">
+              <Check size={15} />
+              <span>已存入待办 · {saved.title}</span>
+              <button
+                onClick={() => {
+                  setSelected(saved.id)
+                  setSaved(undefined)
+                }}
+              >
+                查看
+              </button>
+            </div>
+          )}
+          <div className="content">
+            <section className="list-pane" hidden={view !== 'tasks'}>
+              <Focus
+                live={records.total}
+                title={project?.name ?? '工作台'}
+                pending={scoped.filter((t) => t.status !== 'done').length}
+                review={scoped.filter((t) => t.status === 'review').length}
+              />
+              <div hidden={view !== 'tasks'}>
+                <Away
+                  openTask={(id) => {
+                    navigate('tasks', 'all')
+                    setSelected(id)
+                  }}
+                />
+              </div>
+              {view === 'tasks' && (
+                <Followups scope={scope} data={data?.followup} refresh={refresh} openTask={setSelected} />
+              )}
+              {view === 'tasks' && data && <NeedsAttention tasks={scoped} />}
+              {view === 'tasks' && data && (
+                <AgentView
+                  key={scope}
+                  projects={projects}
+                  selectedProject={scope}
+                  openTask={setSelected}
+                  records={records}
+                />
+              )}
+              {projects.length > 0 && (
+                <header className="pane-heading">
+                  <div className="segments filters">
+                    {[
+                      { key: 'all', label: '全部任务' },
+                      ...taskStatus,
+                      { key: 'history', label: '会话记录' },
+                    ].map((s) => (
+                      <button key={s.key} aria-pressed={filter === s.key} onClick={() => setFilter(s.key)}>
+                        {s.key === 'all' && <Table2 size={16} />}
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                  {filter !== 'history' ? (
+                    <div className="segments tools">
+                      <button
+                        title={newest ? '恢复原始顺序' : '按更新时间排序'}
+                        aria-pressed={newest}
+                        onClick={() => setNewest(!newest)}
+                      >
+                        <ArrowDownUp size={16} />
+                      </button>
+                      <button title="列表视图" aria-pressed={!grid} onClick={() => setGrid(false)}>
+                        <List size={17} />
+                      </button>
+                      <button title="网格视图" aria-pressed={grid} onClick={() => setGrid(true)}>
+                        <LayoutGrid size={16} />
+                      </button>
+                    </div>
+                  ) : (
+                    <span style={{ marginLeft: 'auto' }} />
+                  )}
+                  <button className="button primary" title="新建任务 ⌘N" onClick={() => newTask()}>
+                    <Plus size={15} />
+                    新建任务
+                  </button>
+                </header>
+              )}
+              {creating && projects.length > 0 && (
+                <NewTask
+                  projects={projects}
+                  key={source?.session_ref ?? draft?.id ?? 'new'}
+                  initialRequest={source?.label ?? draft?.title}
+                  linked={source}
+                  projectId={source?.project_id ?? draft?.project_id ?? scope}
+                  onCancel={() => setCreating(false)}
+                  onCreated={async (t, again) => {
+                    setCreating(again)
+                    setQuery('')
+                    setDesktop('')
+                    if (filter !== 'todo') setFilter('all')
+                    setSaved({ id: t.id, title: t.title })
+                    await refresh()
+                    if (!again)
+                      window.requestAnimationFrame?.(() =>
+                        document.getElementById('todo-' + t.id)?.scrollIntoView?.({ block: 'nearest' }),
+                      )
+                  }}
+                />
+              )}
+              {view === 'tasks' &&
+                (data && !projects.length ? (
+                  <div className="empty-state">
+                    <FolderPlus size={48} />
+                    <h2>从一个项目开始</h2>
+                    <p>选择本地工作目录，写下想法，交给 Codex、Gemini 或 Claude Code。</p>
+                    <CreateProject
+                      first
+                      onCreated={async (p) => {
+                        created(p)
+                        await refresh()
+                      }}
+                    />
+                  </div>
+                ) : (
+                  data && (
+                    <>
+                      <Records
+                        topics={data.followup?.topics ?? []}
+                        refresh={refresh}
+                        key={scope + filter}
+                        records={records}
+                        projects={projects}
+                        filter={filter}
+                        hasTasks={!!visible.length}
+                        onDraft={(r) => newTask(r)}
+                      />
+                      {!visible.length ? (
+                        creating || showRecords ? null : (
+                          <div className="empty-state">
+                            {query || filter !== 'all' ? (
+                              <>
+                                <p>
+                                  {filter === 'in_progress' && !query
+                                    ? '当前没有进行中的任务'
+                                    : '没有匹配的任务'}
+                                </p>
+                                {filter === 'in_progress' && !preview && (
+                                  <button className="link" onClick={() => setFilter('history')}>
+                                    查看会话记录
+                                  </button>
+                                )}
+                                <button
+                                  className="link"
+                                  onClick={() => {
+                                    setFilter('all')
+                                    setQuery('')
+                                  }}
+                                >
+                                  查看全部任务
+                                </button>
+                              </>
+                            ) : (
+                              <p>点击「新建任务」，写下第一个想法。</p>
+                            )}
+                          </div>
+                        )
+                      ) : (
+                        <div className={grid ? 'cards' : 'rows'}>
+                          {!grid && (
+                            <div className="columns">
+                              <span>
+                                <Type />
+                                任务名称
+                              </span>
+                              <span>
+                                <Folder />
+                                项目
+                              </span>
+                              <span>
+                                <CircleDashed />
+                                状态
+                              </span>
+                              <span>
+                                <CalendarDays />
+                                更新时间
+                              </span>
+                            </div>
+                          )}
+                          {visible.map((t) => {
+                            const p = projects.find((p) => p.id === t.project_id)
+                            return (
+                              <div
+                                className="task-tree"
+                                id={'todo-' + t.id}
+                                key={t.id}
+                                data-fresh={saved?.id === t.id}
+                              >
+                                <article className={'task-row ' + t.status}>
+                                  <button
+                                    title={t.status === 'done' ? '重新打开' : '标为完成'}
+                                    className="complete"
+                                    onClick={() =>
+                                      command('update_task_status', {
+                                        id: t.id,
+                                        status: t.status === 'done' ? 'todo' : 'done',
+                                      })
+                                        .then(refresh)
+                                        .catch((e) => setError(String(e)))
+                                    }
+                                  >
+                                    {t.status === 'done' && <Check size={13} strokeWidth={3} />}
+                                  </button>
+                                  <div className="task-fields">
+                                    <span className="name-cell">
+                                      <button className="task-copy" onClick={() => setSelected(t.id)}>
+                                        <FileText size={16} />
+                                        <span className="task-title">{t.title}</span>
+                                      </button>
+                                    </span>
+                                    <span className="project-cell">
+                                      {p && (
+                                        <span
+                                          className="project-tag"
+                                          style={{ background: colors[projects.indexOf(p) % colors.length] }}
+                                        >
+                                          {p.name}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="status-cell">
+                                      <span className="pill">
+                                        {statusLabel(t.status)}
+                                        <select
+                                          aria-label={t.title + '的状态'}
+                                          value={t.status}
+                                          onChange={(e) =>
+                                            command('update_task_status', {
+                                              id: t.id,
+                                              status: e.target.value,
+                                            })
+                                              .then(refresh)
+                                              .catch((e) => setError(String(e)))
+                                          }
+                                        >
+                                          {taskStatus.map((s) => (
+                                            <option key={s.key} value={s.key}>
+                                              {s.label}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </span>
+                                    </span>
+                                    <span className="updated">
+                                      {t.updated_at
+                                        ? new Date(t.updated_at).toLocaleDateString('zh-CN', {
+                                            month: 'long',
+                                            day: 'numeric',
+                                          })
+                                        : '—'}
+                                    </span>
+                                  </div>
+                                </article>
+                                <LinkedSessions task={t} />
+                              </div>
+                            )
+                          })}
+                          {!creating && (
+                            <button className="add-row" onClick={() => newTask()}>
+                              <Plus size={16} />
+                              新增一行
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )
+                ))}
+              {current && (
+                <Inspector
+                  key={current.id}
+                  task={current}
+                  project={projects.find((p) => p.id === current.project_id)}
+                  sessions={data?.sessions ?? []}
+                  refresh={refresh}
+                  onClose={() => setSelected('')}
+                />
+              )}
+            </section>
+            {view === 'settings' && data && (
+              <SettingsView
+                settings={data.settings}
+                onSaved={(settings) => setData({ ...data, settings })}
+                onRestored={refresh}
+              />
+            )}
+            {error && (
+              <div role="alert" className="error-bar">
+                {error}
+                <button title="重试" onClick={refresh}>
+                  <RefreshCw size={16} />
+                </button>
+                <button title="关闭" onClick={() => setError('')}>
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+        </main>
+        {editing && (
+          <Organizer
+            key={editing.key}
+            entry={editing}
+            tasks={tasks}
+            desktops={desktops}
+            close={() => setEditing(undefined)}
+            save={saveNote}
+            create={(note) => {
+              setEditing(undefined)
+              newTask(undefined, note)
+            }}
+          />
+        )}
+      </div>
+    </SessionContext.Provider>
+  )
 }
-
-function LiveGroup({name,sessions}:{name:string;sessions:LiveSession[]}) {
-  const [open,setOpen] = useState(true)
-  return <div className="task-group">
-    <button className="group-heading" onClick={()=>setOpen(!open)}>{open?<ChevronDown size={15}/>:<ChevronRight size={15}/>}<span>{name}</span><span className="group-count">{sessions.length}</span></button>
-    {open&&<div className="agent-list">{sessions.map(session=><LiveRow key={session.pane} session={session}/>)}</div>}
-  </div>
-}
-
-function LiveRow({session}:{session:LiveSession}) {
-  const [error,setError] = useState('')
-  return <div className="agent-row">
-    <div className={`agent-icon ${session.provider}`}><Bot size={17}/></div>
-    <div className="agent-main">
-      <div className="agent-title"><strong>{session.provider==='codex'?'Codex':'Claude Code'}</strong><span className="execution running">{session.tmux_session}:{session.pane}</span>{session.attached&&<span className="execution">已附着</span>}</div>
-      <span className="agent-task mono">{session.cwd}</span>
-      <span className="agent-activity">已运行 {session.uptime||'未知'} · pid {session.pid}{error&&` · ${error}`}</span>
-    </div>
-    <div className="agent-actions"><button title="定位终端" onClick={()=>{setError('');command('focus_tmux_session',{session:session.tmux_session,pane:session.pane}).catch(e=>setError(String(e)))}}><Terminal size={15}/></button></div>
-  </div>
-}
-
-function SettingsView({settings,onSaved,onRestored}:{settings:ProxySettings;onSaved:(settings:ProxySettings)=>void;onRestored:()=>void}) { const [form,setForm]=useState({...settings,api_key:''}); const [notice,setNotice]=useState(''); const save=()=>command<ProxySettings>('save_proxy_settings',{input:{base_url:form.base_url,protocol:form.protocol,model:form.model,timeout_seconds:Number(form.timeout_seconds),api_key:form.api_key||null}}).then(result=>{onSaved(result);setForm(old=>({...old,api_key:''}));setNotice('设置已保存')}).catch(e=>setNotice(String(e))); const test=()=>command<string>('test_proxy_connection').then(setNotice).catch(e=>setNotice(String(e))); return <section className="settings-page"><div className="pane-heading"><div><p className="eyebrow">应用</p><h1>设置</h1></div></div><div className="settings-card"><h3>Prompt 优化代理</h3><p className="muted">密钥只存入 macOS Keychain，不进入数据库导出。</p><label>Base URL<input value={form.base_url} onChange={e=>setForm({...form,base_url:e.target.value})} placeholder="https://proxy.example.com"/></label><label>协议<select value={form.protocol} onChange={e=>setForm({...form,protocol:e.target.value})}><option value="responses">Responses API</option><option value="chat_completions">Chat Completions API</option></select></label><label>模型<input value={form.model} onChange={e=>setForm({...form,model:e.target.value})} placeholder="手动输入模型名"/></label><label>API Key<input type="password" value={form.api_key} onChange={e=>setForm({...form,api_key:e.target.value})} placeholder={settings.has_api_key?'已保存，留空保持不变':'输入密钥'}/></label><div className="settings-actions"><button className="button secondary" onClick={test}>测试连接</button><button className="button primary" onClick={save}>保存设置</button></div><div className="status-message">{notice}</div></div><div className="settings-card"><h3>数据</h3><p className="muted">数据保存在 ~/Library/Application Support/Vibe Working/。</p><button className="button secondary" onClick={()=>command<string>('export_data').then(data=>{const blob=new Blob([data],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='vibe-working-backup.json';link.click()}).catch(e=>setNotice(String(e)))}>导出备份</button><label className="button secondary file-button">导入备份<input type="file" accept="application/json,.json" onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;if(!confirm('导入只能写入空的工作库。继续？'))return;file.text().then(content=>command('restore_data',{content})).then(()=>{setNotice('备份已导入');onRestored()}).catch(e=>setNotice(String(e)))}}/></label><p className="muted">导入要求当前工作库没有项目；备份不含 API Key。</p></div></section> }
-
-function EmptyState({text,action}:{text:string;action?:React.ReactNode}) { return <div className="empty-state"><p>{text}</p>{action}</div> }
-function CreateProject({onCreated}:{onCreated:(project:Project)=>void}) { const [open,setOpen]=useState(false);const [name,setName]=useState('');const [path,setPath]=useState('');if(!open)return <button className="small-add" title="新建项目" onClick={()=>setOpen(true)}><Plus size={15}/></button>;return <form className="inline-form" onSubmit={e=>{e.preventDefault();command<Project>('create_project',{input:{name,root_path:path}}).then(project=>{onCreated(project);setOpen(false);setName('');setPath('')}).catch(error=>alert(error))}}><input autoFocus value={name} onChange={e=>setName(e.target.value)} placeholder="项目名称"/><input value={path} onChange={e=>setPath(e.target.value)} placeholder="本地路径"/><button className="small-add" type="submit"><Check size={15}/></button><button className="small-add" type="button" onClick={()=>setOpen(false)}><X size={15}/></button></form> }
-function NewTaskForm({projects,projectId,onCreated,onCancel}:{projects:Project[];projectId:string;onCreated:(task:Task)=>void;onCancel:()=>void}) {
-  const [title,setTitle]=useState(''); const [request,setRequest]=useState(''); const [error,setError]=useState('')
-  const project=projects.find(item=>item.id===projectId)??projects[0]
-  return <form className="new-task-form" onKeyDown={event=>{if(event.key==='Escape')onCancel()}} onSubmit={event=>{event.preventDefault();setError('');command<Task>('create_task',{input:{project_id:project.id,title,original_request:request}}).then(onCreated).catch(e=>setError(String(e)))}}>
-    <input autoFocus value={title} onChange={e=>setTitle(e.target.value)} placeholder="任务标题"/>
-    <textarea value={request} onChange={e=>setRequest(e.target.value)} placeholder="描述要完成的事情"/>
-    <div className="new-task-footer"><span className="new-task-target">建到「{project.name}」</span><button className="button secondary" type="button" onClick={onCancel}>取消</button><button className="button primary" type="submit">创建任务</button></div>
-    {error&&<p className="form-error">{error}</p>}
-  </form>
-}
-export default App

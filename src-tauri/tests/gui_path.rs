@@ -24,11 +24,38 @@ fn recovers_the_agent_binaries_from_a_launchd_path() {
 
     environment::install_login_path();
 
-    assert!(environment::resolve("codex").is_some(), "codex should be reachable after recovering the login shell PATH");
-    assert!(environment::resolve("tmux").is_some(), "tmux should be reachable after recovering the login shell PATH");
+    assert!(
+        environment::resolve("codex").is_some(),
+        "codex should be reachable after recovering the login shell PATH"
+    );
+    assert!(
+        environment::resolve("tmux").is_some(),
+        "tmux should be reachable after recovering the login shell PATH"
+    );
     // Nothing the process already had may be dropped.
     let path = std::env::var("PATH").unwrap();
     for entry in LAUNCHD_PATH.split(':') {
-        assert!(path.split(':').any(|value| value == entry), "{entry} was dropped from PATH");
+        assert!(
+            path.split(':').any(|value| value == entry),
+            "{entry} was dropped from PATH"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires all three locally installed agents"]
+fn local_agent_versions() {
+    environment::install_login_path();
+    for name in ["codex", "gemini", "claude"] {
+        let exe = environment::resolve(name).expect(name);
+        let output = std::process::Command::new(&exe)
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{name} --version failed");
+        println!(
+            "{name} · {}",
+            String::from_utf8_lossy(&output.stdout).trim()
+        );
     }
 }

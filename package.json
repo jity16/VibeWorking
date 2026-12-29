@@ -15,7 +15,9 @@
     "@tauri-apps/plugin-dialog": "^2.4.0",
     "lucide-react": "^0.468.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.8.0",
@@ -26,5 +28,12 @@
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
     "vitest": "^2.1.8"
-  }
+  },
+  "description": "A local-first macOS workspace for tasks and coding agent sessions.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jity16/VibeWorking.git"
+  },
+  "packageManager": "pnpm@11.3.0",
+  "license": "MIT"
 }

@@ -1,57 +1,20 @@
-# Session recovery — 2026-09-10
+# Backup and recovery · 备份与恢复
 
-Source: `01a08922-ef85-7143-ac33-a0cc70e6ea3d`, local rollout and original user request.
+## 先备份
 
-The original objective remains a real macOS application linking Project → Task → adopted Prompt → Codex/Claude session → human takeover → recap. Preserve the Tauri 2 / React / Rust / SQLite implementation and all existing data. Never modify local networking, VPN, DNS, routes, firewall, or global agent configuration.
+在桌面版的「设置」里导出 JSON 备份。文件可能含有任务、提示词、项目路径、执行结果和事件内容。请存放在私密位置，不要附到 GitHub Issue 中。
 
-Recovered starting state: research, architecture and requirements documents; 2,616 lines of Rust; no frontend source, dependency lock for JavaScript, or Git commits. Rust compilation fails because the application icon is missing. The existing adapters are incomplete and have not passed a real end-to-end integration.
+- 本地数据库位于 `~/Library/Application Support/Vibe Working/vibe-working.sqlite3`。
+- 备份不包含钥匙串中的代理密钥。恢复后如需优化提示词，请重新配置密钥。
+- 历史记录从各 CLI 自己的文件读取。备份只保留关联信息，不打包原始会话文件、项目代码、终端进程或登录凭据。
+- 导入要求目标工作库为空，文件不超过 64 MiB。当前格式为 v5，支持读取 v2 至 v5。只导入来源可信的备份。
 
-## Continuation plan
+## 重启之后
 
-1. Repair transactional persistence, drafts versus adopted prompts, history, migrations, backup/restore and deletion guards.
-2. Validate installed CLI protocol schemas; repair session/turn correlation, terminal identity, approval handling and restart reconciliation.
-3. Connect the persisted capacity retry policy only to verified input channels; stop on uncertain delivery or human takeover.
-4. Complete separate streaming proxy protocols, cancellation and explicit completion detection.
-5. Build the project/TODO/Agents/settings UI against the real backend.
-6. Run targeted tests, CLI smoke checks and macOS packaging; document measured coverage and remaining limitations.
+应用启动时将无法重新验证的活动状态标记为未知。恢复备份会清除旧终端绑定，并取消尚未执行的重试。请先在工作台或原始终端中检查任务是否仍在运行，避免重复提交。
 
-## Continuation status — 2026-09-10
+如果恢复后的工作区路径已变化，打开项目旁的「工作区」，重新选择本机目录。手动桌面标签不会恢复 macOS 窗口位置。
 
-Steps 1–5 are implemented and building. Step 6 is done for the parts that do not
-need model credentials. What closing it out changed:
+## English summary
 
-- A Claude run now actually receives the task prompt. It was previously started
-  as a bare interactive session (`let _ = prompt`), so the Project → Task →
-  Prompt chain ended at the terminal. The prompt is passed as process argv after
-  `--`, which is verifiable and survives multi-line text and leading dashes.
-- `RetryController::decide` is the only place that decides whether a queued
-  continuation may be sent. `try_retry` previously duplicated the conditions
-  inline while `decide` sat unused, so the persisted policy and the code acting
-  on it could drift. `RetryDecision` now distinguishes `Send` from
-  `Wait`, and `try_retry` re-evaluates the whole policy after every wait instead
-  of trusting the snapshot it slept on.
-- The app-server event reader shares the real session registry. It used to build
-  a throwaway `AgentManager` with an empty runtime map, so anything routed
-  through the reader could not see live sessions. Finished runs are now dropped
-  from the registry, so Stop reports "not active" honestly rather than trying to
-  kill a dead tmux session.
-- `applyPatchApproval` / `execCommandApproval` (the server-request spellings the
-  installed CLI still emits) are recorded as pending approvals and reduce to
-  `approval_required`, instead of falling through to the default arm.
-- Removed the unused state enums, `tmux_send`, `tmux_capture` and
-  `ProxyError::Cancelled`. Typing into a pane cannot be confirmed to have
-  reached the agent, so keeping the helpers around invited a future caller to
-  use them for exactly the delivery this design refuses to trust.
-- Backup import is reachable from the UI; `restore_data` existed with no way to
-  call it.
-- Icons are generated and `bundle.icon` is populated, so `pnpm tauri build`
-  produces a real `Vibe Working.app`.
-
-Remaining and untested: live model calls, a real overload-triggered retry, and
-an approval round trip. All three need network credentials.
-
-## Interface direction
-
-Use a compact native workstation layout: 216px project sidebar, grouped task/session list, unified detail inspector. Use the system macOS sans face for controls and SF Mono for paths and event metadata. Palette: canvas `#f7f8fa`, surface `#ffffff`, text `#202733`, muted `#697586`, action `#365f91`, attention `#98601c`; dark equivalents follow system preference. The distinctive element is a quiet task-to-execution trail in the inspector, backed only by saved prompt versions and actual runs. No statistics dashboard, welcome panels or fabricated activity.
-
-Review: decorative display typography and a hero would obstruct this task manager. Native typography and dense, readable rows follow the user's explicit desktop constraints. Only actual pending human decisions receive an attention marker.
+Export JSON in Settings and store it privately. The export may contain private text and paths even though the configured proxy key is excluded. It does not include provider transcript files, credentials, source trees or running processes. Import requires an empty workspace and a trusted v2–v5 file up to 64 MiB. Review the paths, reconnect credentials, and check the original terminal before retrying work.

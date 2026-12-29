@@ -3,11 +3,16 @@ mod commands;
 pub mod db;
 pub mod discovery;
 pub mod environment;
+pub mod followup;
+mod gemini;
 mod health;
+mod history;
+pub mod links;
 pub mod models;
 mod persistence;
 mod proxy;
 mod retry;
+pub mod sessions;
 mod state;
 pub mod terminal;
 
@@ -37,6 +42,11 @@ pub fn run() {
         .manage(AppState { db, agents })
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
+            commands::decide_proposal,
+            commands::acknowledge_completion,
+            commands::file_session,
+            commands::organize_session,
+            commands::away_outcomes,
             commands::list_projects,
             commands::create_project,
             commands::update_project,
@@ -64,7 +74,12 @@ pub fn run() {
             commands::restore_data,
             commands::task_detail,
             commands::app_health,
+            commands::local_agents,
+            commands::open_gemini_app,
             commands::live_sessions,
+            commands::project_history,
+            commands::conversation,
+            commands::pane_output,
             commands::focus_tmux_session
         ])
         .run(tauri::generate_context!())

@@ -52,10 +52,19 @@ fn login_shell_path() -> Option<String> {
             .args(["-ilc", &script])
             .stdin(std::process::Stdio::null())
             .output();
-        let _ = sender.send(output.ok().filter(|output| output.status.success()).map(|output| String::from_utf8_lossy(&output.stdout).to_string()));
+        let _ = sender.send(
+            output
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| String::from_utf8_lossy(&output.stdout).to_string()),
+        );
     });
     // The thread is detached: on timeout the probe result is simply ignored.
-    receiver.recv_timeout(PROBE_TIMEOUT).ok().flatten().and_then(|text| extract(&text))
+    receiver
+        .recv_timeout(PROBE_TIMEOUT)
+        .ok()
+        .flatten()
+        .and_then(|text| extract(&text))
 }
 
 fn extract(text: &str) -> Option<String> {
@@ -94,15 +103,28 @@ fn merge_paths(current: &str, discovered: &str, fallbacks: &[String]) -> String 
 /// Absolute path of `program` on the current `PATH`, for reporting where a tool
 /// was found and for failing with something more useful than "os error 2".
 pub fn resolve(program: &str) -> Option<String> {
-    let path = std::env::var_os("PATH")?;
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let private = dirs::data_dir()
+        .filter(|_| program == "gemini")
+        .map(|dir| dir.join("Vibe Working/tools/node_modules/.bin/gemini"));
     std::env::split_paths(&path)
         .map(|directory| directory.join(program))
-        .find(|candidate| candidate.is_file())
+        .chain(private)
+        .find(|candidate| {
+            candidate.is_absolute()
+                && candidate
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
         .map(|candidate| candidate.to_string_lossy().to_string())
 }
 
 pub fn missing_program(program: &str) -> String {
-    format!("找不到可执行文件 `{program}`。它不在应用启动时可见的 PATH 中：{}", std::env::var("PATH").unwrap_or_default())
+    format!(
+        "找不到可执行文件 `{program}`。它不在应用启动时可见的 PATH 中：{}",
+        std::env::var("PATH").unwrap_or_default()
+    )
 }
 
 #[cfg(test)]
@@ -135,7 +157,11 @@ mod tests {
 
     #[test]
     fn fallbacks_are_only_added_when_they_exist() {
-        let merged = merge_paths("/usr/bin", "", &["/definitely/not/here".into(), "/usr".into()]);
+        let merged = merge_paths(
+            "/usr/bin",
+            "",
+            &["/definitely/not/here".into(), "/usr".into()],
+        );
         assert!(!merged.contains("/definitely/not/here"));
         assert!(merged.split(':').any(|entry| entry == "/usr"));
     }

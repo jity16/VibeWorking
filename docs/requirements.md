@@ -1,19 +1,14 @@
-# First release checklist
+# Verification checklist
 
-## Vertical slices
+Run the [contributor checks](../CONTRIBUTING.md) from a clean checkout.
 
-1. SQLite schema/migrations, project/task CRUD, immutable prompt snapshots.
-2. Proxy settings in Keychain plus separate Responses/Chat Completions streaming clients.
-3. Codex app-server and Claude tmux adapters with event reduction and terminal bindings.
-4. Agent list/detail, human attention, explicit takeover and stop actions.
-5. Persisted capacity retry controller and evidence-backed recap.
-6. Backup/export, restart recovery, tests and macOS build instructions.
+- [ ] The browser preview starts with examples. It cannot dispatch a real agent.
+- [ ] A fresh desktop library starts empty. Create a project, add a second root and change the default.
+- [ ] Save a title-only task, edit Markdown and complete it without invoking a provider.
+- [ ] Link a conversation to two tasks, reload and unlink one. The other reference remains visible.
+- [ ] Confirm that a failed prompt save prevents dispatch and that a run uses the selected workspace.
+- [ ] Review the tests for missing completion evidence, parallel runs, rejected proposals and legacy imports.
+- [ ] Check narrow and desktop layouts, keyboard navigation and dark appearance.
+- [ ] Build the macOS bundle and verify it opens on a test machine.
 
-## Deliberate defaults
-
-- App name: Vibe Working.
-- New successful Run moves its Task to `review`, never directly to `done`.
-- Automatic continue is disabled for observation-only or unverified sessions.
-- Default retry budget: five attempts, 30 seconds initial delay, exponential backoff with jitter, five-minute per-attempt cap and fifteen-minute total window.
-- Close window leaves child agents alive; Stop is explicit.
-- All UI copy is sentence case and localized initially in Chinese/English-neutral short labels.
+Live CLI execution, model billing, terminal permissions, real approval flows, overload recovery and distribution signing require separate validation. Passing the default tests makes no claim about these integrations.
